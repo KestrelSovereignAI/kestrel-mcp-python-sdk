@@ -141,6 +141,11 @@ class Request(MCPModel, Generic[RequestParamsT, MethodT]):
     Subclasses override by bare assignment: re-annotating as `ClassVar` trips pyright's invariance check.
     """
 
+    normalize_cache_ttl: ClassVar[bool] = True
+    """Extension requests can set this to False when their result's `ttlMs` denotes
+    something other than cache freshness. Ignored for core methods.
+    """
+
 
 class PaginatedRequest(Request[PaginatedRequestParams | None, MethodT], Generic[MethodT]):
     """Base class for paginated requests, matching the schema's PaginatedRequest interface."""

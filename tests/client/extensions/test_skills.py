@@ -1,17 +1,19 @@
 """Tests for the client-side Skills extension (SEP-2640, `mcp.client.extensions.skills`)."""
 
 import hashlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
+import anyio
 import pytest
 from mcp_types import INVALID_PARAMS, Resource
+from pydantic import BeforeValidator, TypeAdapter
 
 from mcp.client.client import Client
 from mcp.client.extensions.skills import Skills as ClientSkills
 from mcp.client.extensions.skills import SkillsClient
-from mcp.server.context import ServerRequestContext
+from mcp.server.context import HandlerResult, ServerRequestContext
 from mcp.server.extension import Extension, MethodBinding
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.resources import TextResource
@@ -20,9 +22,11 @@ from mcp.shared.exceptions import MCPError
 from mcp.shared.skills import (
     EXTENSION_ID,
     METHOD_GET,
+    METHOD_LIST,
     GetSkillParams,
     GetSkillResult,
     ListSkillsParams,
+    ListSkillsRequest,
     ListSkillsResult,
     ReadDirectoryParams,
     ReadDirectoryResult,
@@ -91,6 +95,37 @@ class _NonConformantGetSkill(Extension):
             return GetSkillResult(skill=_skill())
 
         return [MethodBinding(METHOD_GET, GetSkillParams, handler)]
+
+
+async def test_negative_extension_freshness_is_normalized_before_adapters() -> None:
+    """SDK-defined: extension freshness is normalized before any caller validation."""
+    seen_ttl: list[int] = []
+    wire_ttl = -5
+
+    class CacheHintPeer(Extension):
+        identifier = EXTENSION_ID
+
+        def methods(self) -> Sequence[MethodBinding]:
+            async def list_skills(ctx: ServerRequestContext[Any, Any], params: ListSkillsParams) -> HandlerResult:
+                return {"skills": [], "ttlMs": wire_ttl, "_meta": {"ttlMs": wire_ttl}}
+
+            return [MethodBinding(METHOD_LIST, ListSkillsParams, list_skills)]
+
+    def observe_wire(value: dict[str, Any]) -> dict[str, Any]:
+        seen_ttl.append(value["ttlMs"])
+        return value
+
+    request = ListSkillsRequest(params=ListSkillsParams())
+    with anyio.fail_after(5):
+        async with Client(MCPServer("skills", extensions=[CacheHintPeer()]), extensions=[ClientSkills()]) as client:
+            concrete = await client.session.send_request(request, ListSkillsResult)
+            adapted = await client.session.send_request(
+                request, TypeAdapter[ListSkillsResult](Annotated[ListSkillsResult, BeforeValidator(observe_wire)])
+            )
+
+    assert concrete.ttl_ms == adapted.ttl_ms == 0
+    assert seen_ttl == [0]
+    assert adapted.meta is not None and adapted.meta["ttlMs"] == wire_ttl
 
 
 def _repeating_cursor_directory_handler() -> Any:

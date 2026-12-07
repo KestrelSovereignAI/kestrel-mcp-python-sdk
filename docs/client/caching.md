@@ -39,6 +39,10 @@ One caveat on paginated lists: the protocol requires the **same `cacheScope` on 
 
 On a 2026-07-28 session, `Client` honors the hints for you: it has a built-in response cache, on by default. A result that arrives carrying a `ttlMs` is stored, and an identical call within that TTL is served from the cache with no round trip. A result that carries *no* hint is not cached: hint-less results get `CacheConfig.default_ttl_ms`, which defaults to `0` (immediately stale), so a server that declares nothing sees exactly the call-for-call traffic it always did.
 
+The client normalizes negative cache freshness hints to zero before result
+validation. [Extension verbs](../advanced/extensions.md#extension-verbs) can
+declare a different meaning for their result's `ttlMs`.
+
 To watch that happen, serve the `server.py` from the previous section with uvicorn (its last line builds the ASGI app). The handler prints a line every time it actually runs:
 
 ```console

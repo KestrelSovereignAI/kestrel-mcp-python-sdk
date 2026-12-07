@@ -287,6 +287,11 @@ declares `name_param`:
 The session mirrors `params["jobId"]` into `Mcp-Name` on every send path, and a
 missing value fails loudly rather than silently omitting a required header.
 
+If the extension assigns its own meaning to the result's top-level `ttlMs`,
+declare `normalize_cache_ttl: ClassVar[bool] = False` on the request type.
+That retains the value for the extension's validator. The declaration stays
+local to the request class and is ignored for core methods.
+
 ## What an extension cannot do
 
 The contribution surface is **closed** on purpose. On the server: settings, tools,

@@ -4,7 +4,7 @@ construction, and `call_tool` drives claim resolvers transparently against real 
 
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any, Literal, assert_type, cast
+from typing import Annotated, Any, Literal, assert_type, cast
 
 import anyio
 import mcp_types as types
@@ -12,14 +12,14 @@ import pytest
 from inline_snapshot import snapshot
 from mcp_types import CallToolResult, Result, TextContent
 from mcp_types.version import LATEST_MODERN_VERSION
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from mcp.client import ClaimContext, ClientExtension, NotificationBinding, ResultClaim, advertise
 from mcp.client.client import Client
 from mcp.client.session import ClientRequestContext, ClientSession, _CallToolResultAdapter
 from mcp.server import Server, ServerRequestContext
 from mcp.server.context import CallNext, HandlerResult
-from mcp.server.extension import Extension
+from mcp.server.extension import Extension, MethodBinding
 from mcp.server.mcpserver import Context, MCPServer
 
 pytestmark = pytest.mark.anyio
@@ -245,6 +245,76 @@ def test_duplicate_extension_identifiers_are_rejected_naming_the_identifier() ->
 
 async def _unreachable_resolve(claimed: VoucherResult, ctx: ClaimContext) -> CallToolResult:
     raise NotImplementedError
+
+
+class _RetentionResult(Result):
+    result_type: Literal["retained"] = "retained"
+    ttl_ms: Annotated[int, Field(strict=True, ge=-(2**53 - 1), le=2**53 - 1)]
+
+
+class _RetentionRequest(types.Request[types.RequestParams, Literal["retention/get"]]):
+    method: Literal["retention/get"] = "retention/get"
+    normalize_cache_ttl = False
+
+
+async def _unreachable_retention_resolve(result: _RetentionResult, ctx: ClaimContext) -> CallToolResult:
+    raise NotImplementedError
+
+
+class _RetentionClient(ClientExtension):
+    identifier = "com.example/retention"
+
+    def claims(self) -> Sequence[ResultClaim[Any]]:
+        return [ResultClaim(result_type="retained", model=_RetentionResult, resolve=_unreachable_retention_resolve)]
+
+
+class _RetentionPeer(Extension):
+    identifier = _RetentionClient.identifier
+
+    def __init__(self, retention: int | float) -> None:
+        self.retention = retention
+
+    def methods(self) -> Sequence[MethodBinding]:
+        return [MethodBinding("retention/get", types.RequestParams, self._get)]
+
+    async def _get(self, ctx: ServerRequestContext[Any, Any], params: types.RequestParams) -> HandlerResult:
+        return {"resultType": "retained", "ttlMs": self.retention}
+
+    async def intercept_tool_call(
+        self, params: types.CallToolRequestParams, ctx: ServerRequestContext[Any, Any], call_next: CallNext
+    ) -> HandlerResult:
+        return await self._get(ctx, params)
+
+
+async def _read_retention(client: Client, method: str) -> _RetentionResult:
+    if method == "tools/call":
+        claimed = await client.session.call_tool("issue", allow_claimed=True)
+        assert isinstance(claimed, _RetentionResult)
+        return claimed
+    return await client.session.send_request(
+        _RetentionRequest(params=types.RequestParams()), TypeAdapter(_RetentionResult)
+    )
+
+
+@pytest.mark.parametrize("method", ["tools/call", "retention/get"])
+async def test_extension_preserves_signed_retention(method: str) -> None:
+    """SDK-defined: deliver signed retention to claims and declared extension requests."""
+    retention = -1
+    with anyio.fail_after(5):
+        async with Client(_voucher_server(_RetentionPeer(retention)), extensions=[_RetentionClient()]) as client:
+            assert (await _read_retention(client, method)).ttl_ms == retention
+
+
+@pytest.mark.parametrize("method", ["tools/call", "retention/get"])
+@pytest.mark.parametrize(("value", "reason"), [(-1.5, "int_type"), (-(2**53), "greater_than_equal")])
+async def test_extension_rejects_invalid_retention(method: str, value: int | float, reason: str) -> None:
+    """SDK-defined: retain invalid input for the extension's validator to reject."""
+    with anyio.fail_after(5):
+        async with Client(_voucher_server(_RetentionPeer(value)), extensions=[_RetentionClient()]) as client:
+            with pytest.raises(ValidationError) as exc_info:
+                await _read_retention(client, method)
+    (error,) = exc_info.value.errors()
+    assert (error["loc"][-1], error["type"], error["input"]) == ("ttlMs", reason, value)
 
 
 class _RivalVoucherExtension(ClientExtension):

@@ -1024,6 +1024,10 @@ async def test_a_discover_result_never_enters_the_response_cache() -> None:
 async def test_a_negative_inbound_ttl_is_served_as_zero_and_never_cached(wire_ttl: int | float) -> None:
     """Spec SHOULD: a negative `ttlMs` is treated as 0, not a wire-validation failure.
     Scripted peer: an SDK server enforces `ge=0` and cannot emit one."""
+
+    class CoreToolList(types.ListToolsRequest):
+        normalize_cache_ttl = False
+
     listings_served = 0
 
     async def scripted_server(streams: MessageStream) -> None:
@@ -1061,10 +1065,10 @@ async def test_a_negative_inbound_ttl_is_served_as_zero_and_never_cached(wire_tt
         async with Client(scripted_transport(), mode="auto") as client:
             first = await client.list_tools()
             second = await client.list_tools()
+            core = await client.session.send_request(CoreToolList(), ListToolsResult)
 
-    assert first.ttl_ms == 0
-    assert second.ttl_ms == 0
-    assert listings_served == 2  # the clamped-to-zero ttl was never stored
+    assert first.ttl_ms == second.ttl_ms == core.ttl_ms == 0
+    assert listings_served == 3  # the clamped-to-zero ttl was never stored
 
 
 @pytest.mark.parametrize("wire_ttl", [-5, -5.0])

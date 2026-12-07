@@ -1,4 +1,4 @@
-"""`Request.name_param`: the wire-params key a request type declares for `Mcp-Name` emission."""
+"""Class-level request metadata and its absence from the serialized request."""
 
 from typing import Literal
 
@@ -13,6 +13,7 @@ class _VendorParams(types.RequestParams):
 class _VendorRequest(Request[_VendorParams, Literal["vendor/tasks/get"]]):
     method: Literal["vendor/tasks/get"] = "vendor/tasks/get"
     name_param = "taskId"
+    normalize_cache_ttl = False
 
 
 def test_request_base_declares_no_name_param() -> None:
@@ -35,3 +36,12 @@ def test_name_param_is_not_a_pydantic_field() -> None:
     assert "name_param" not in _VendorRequest.model_fields
     dumped = request.model_dump(by_alias=True, mode="json", exclude_none=True)
     assert dumped == {"method": "vendor/tasks/get", "params": {"taskId": "t-1"}}
+
+
+def test_extension_cache_ttl_preference_is_local_to_its_request() -> None:
+    """SDK-defined: the TTL preference is class-local and never sent to a peer."""
+    assert Request.normalize_cache_ttl is True
+    assert CallToolRequest.normalize_cache_ttl is True
+    assert _VendorRequest.normalize_cache_ttl is False
+    assert "normalize_cache_ttl" not in _VendorRequest.model_fields
+    assert "normalize_cache_ttl" not in Request.model_fields
