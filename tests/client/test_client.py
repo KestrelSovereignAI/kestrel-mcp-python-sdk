@@ -921,6 +921,28 @@ async def test_call_tool_auto_loop_round_trips_evolving_request_state_across_thr
     assert messages == ["Round 1?", "Round 2?", "Round 3?"]
 
 
+async def test_empty_input_map_retries_without_state_from_the_previous_round() -> None:
+    """MRTR retries omit request state when the last result omitted it."""
+    server = MCPServer("test")
+    states: list[str | None] = []
+
+    @server.tool()
+    async def advance(ctx: Context) -> str | types.InputRequiredResult:
+        states.append(ctx.request_state)
+        if len(states) == 1:
+            return types.InputRequiredResult(request_state="previous-round")
+        if len(states) == 2:
+            return types.InputRequiredResult(input_requests={})
+        return "complete"
+
+    with anyio.fail_after(5):
+        async with Client(server) as client:
+            result = await client.call_tool("advance")
+
+    assert states == [None, "previous-round", None]
+    assert result.content == [TextContent(text="complete")]
+
+
 async def test_call_tool_auto_loop_raises_mcp_error_when_no_callback_registered() -> None:
     """SDK-defined: with no `elicitation_callback`, the default returns
     `ErrorData(INVALID_REQUEST, ...)` and the driver raises it as `MCPError`

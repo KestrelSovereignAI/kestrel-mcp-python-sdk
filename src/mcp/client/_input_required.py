@@ -60,8 +60,8 @@ async def run_input_required_driver(
 
     Loops until `retry` returns a non-`InputRequiredResult`, or `max_rounds` is
     exhausted. Each round either dispatches all `input_requests` concurrently
-    and retries with the collected responses, or — when the server sent only
-    `request_state` — sleeps with exponential backoff (50ms doubling to a 250ms
+    and retries with the collected responses, or — when there are no requests
+    to fulfill — sleeps with exponential backoff (50ms doubling to a 250ms
     cap, reset by any leg that carries input requests) and retries empty.
     `request_state` is passed through byte-exact and never inspected.
 
