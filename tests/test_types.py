@@ -456,8 +456,14 @@ def test_input_required_result_requires_at_least_one_of_input_requests_or_reques
     with pytest.raises(ValidationError):
         InputRequiredResult()
     with pytest.raises(ValidationError):
-        InputRequiredResult(input_requests={})
+        InputRequiredResult(input_requests=None, request_state=None)
     assert InputRequiredResult(request_state="s").input_requests is None
+
+
+def test_input_required_result_accepts_and_preserves_an_empty_input_map_without_state():
+    """The MRTR spec requires field presence and permits an empty input map."""
+    wire = {"resultType": "input_required", "inputRequests": {}}
+    assert _wire_dump(InputRequiredResult.model_validate(wire)) == wire
 
 
 def _assert_mirrors(mirror: ModuleType, source: ModuleType) -> None:

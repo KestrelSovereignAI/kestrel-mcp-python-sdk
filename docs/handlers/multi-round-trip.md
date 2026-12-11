@@ -64,7 +64,7 @@ Register the callbacks the server might ask for (`elicitation_callback`, `sampli
     answers every elicitation with an error, and `call_tool` raises `MCPError` with the message
     *"Elicitation not supported"*.
 
-The loop is bounded. `Client(..., input_required_max_rounds=10)` is the default cap; a server that keeps returning `InputRequiredResult` past it makes `call_tool` raise. If a round carries only `request_state` and no `input_requests`, `Client` sleeps briefly (50ms doubling to a 250ms ceiling) before retrying, so a server that is just saying *"not done yet"* isn't busy-polled.
+The loop is bounded. `Client(..., input_required_max_rounds=10)` is the default cap; a server that keeps returning `InputRequiredResult` past it makes `call_tool` raise. When there are no input requests to fulfill, `Client` sleeps briefly (50ms doubling to a 250ms ceiling) before retrying. An empty `input_requests` map is valid without `request_state`. The retry then omits state, even if a previous round supplied it.
 
 ### Driving the loop yourself
 
